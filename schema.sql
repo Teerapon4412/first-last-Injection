@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS piece_inspections (
   inspection_type text NOT NULL CHECK (inspection_type IN ('First Piece','Last Piece')),
   machine_no text NOT NULL,
   part_code text NOT NULL,
+  mold_no text,
   checked_at timestamptz NOT NULL,
   leader_name text NOT NULL,
   shift text NOT NULL,
@@ -23,3 +24,4 @@ CREATE TABLE IF NOT EXISTS piece_inspections (
 CREATE INDEX IF NOT EXISTS piece_inspections_checked_at_idx ON piece_inspections (checked_at DESC);
 ALTER TABLE piece_inspections ADD COLUMN IF NOT EXISTS upload_started_at timestamptz;
 ALTER TABLE piece_inspections ADD COLUMN IF NOT EXISTS upload_token text;
+ALTER TABLE piece_inspections ADD COLUMN IF NOT EXISTS mold_no text;
