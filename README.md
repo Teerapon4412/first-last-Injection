@@ -1,27 +1,21 @@
-# First / Last Piece — Render test project
+# First / Last Piece — Render test
 
-ระบบทดสอบแยกจาก Apps Script เดิม: LIFF → Express on Render → Postgres + Google Drive → LINE Messaging API. หน้า `/report.html` แสดงข้อมูลจาก Postgres รูปจาก Drive ผ่าน proxy ที่ต้องใช้รหัสผู้ดูรายงาน
+ระบบทดสอบแยกจาก Apps Script เดิม: LIFF → Express on Render → PostgreSQL + Google Drive. หลังบันทึกข้อมูลและรูปเสร็จ หน้า LIFF ใช้ `liff.sendMessages()` ส่งข้อความในนามผู้กรอกเข้าห้องกลุ่มที่เปิดฟอร์ม
 
-## เตรียมก่อนใช้งาน
+## ตั้งค่า
 
-1. สร้าง repository ใหม่สำหรับโค้ดนี้ และ Render Blueprint จาก `render.yaml`; Blueprint มี web service, Postgres และ LINE background worker แยกกัน ใช้ LINE กลุ่มทดสอบก่อน
-2. สร้าง LINE LIFF สำหรับทดสอบ ชี้ Endpoint URL มาที่ Render test service; ต้องเป็น channel ที่เปิด OpenID Connect และใช้ `LINE_CHANNEL_ID` ตรงกัน
-3. เตรียม Google OAuth client และ refresh token ของบัญชีที่มีสิทธิ์เขียนในโฟลเดอร์ Drive ทดสอบ โดยเปิด Drive API; ใส่ค่าที่ Render Environment (ไม่ใส่ใน Git)
-4. กำหนด `LINE_CHANNEL_ACCESS_TOKEN` กับ `LINE_GROUP_ID` ของกลุ่มทดสอบ; บอทต้องอยู่ในกลุ่มนั้น; ตั้ง `ADMIN_TOKEN` เป็นค่ายาวแบบสุ่ม
-5. เปิด `/health` ตรวจตอบ `ok:true`; จากนั้นทดสอบ LIFF บนมือถือจริงและกรณีเน็ตหลุด
+1. LIFF ทดสอบต้องเปิด scopes `openid` และ `chat_message.write` และ Endpoint URL ชี้ Web Service ทดสอบ
+2. Web Service ใช้ `DATABASE_URL`, `LINE_CHANNEL_ID` (LINE Login channel ที่มี LIFF), `LIFF_ID`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID` และ `ADMIN_TOKEN`. กรอกเฉพาะใน Render Environment และอย่าเก็บ secret ใน GitHub
+3. `ADMIN_TOKEN` ต้องมีค่าก่อนเริ่ม Web Service เพื่อสร้างตารางฐานข้อมูลและเปิดหน้า Report
+4. ให้ผู้กรอกแตะลิงก์ LIFF ทดสอบ **จากห้องกลุ่ม LINE** และรอจนหน้าเว็บแสดงว่าเก็บข้อมูล รูป และส่งข้อความเรียบร้อย การเปิดจาก Chrome หรือ Recently used services ใช้ `liff.sendMessages()` เข้ากลุ่มไม่ได้
+5. หากข้อความส่งไม่สำเร็จ รายการและรูปยังคงอยู่; เปิดจากกลุ่ม เลือกรูปเดิม แล้วลองบันทึกรายการเดิมอีกครั้ง อย่าส่งรายการใหม่ซ้ำ
 
-ค่า secret ใน `render.yaml` เป็น `sync:false` และต้องกรอกเองทั้ง web และ worker; worker ใช้ `LINE_CHANNEL_ACCESS_TOKEN` และ `LINE_GROUP_ID` ของกลุ่มทดสอบเท่านั้น ถ้า config ไม่ครบ หน้าเว็บยังเปิดได้ แต่คำขอจะไม่สำเร็จ
+## Worker เดิม
 
-## ข้อจำกัดต้นแบบที่ต้องปิดก่อนใช้งานจริง
+`render.yaml` ยังคงประกาศ background worker จากต้นแบบเพื่อเลี่ยงการลบ resource เมื่อ Blueprint ซิงก์อัตโนมัติ แต่การแจ้งเตือนรุ่นนี้ไม่ใช้ worker, `LINE_CHANNEL_ACCESS_TOKEN` หรือ `LINE_GROUP_ID`. หยุด worker ทดสอบใน Render ด้วยตนเองหลังตรวจว่า Web Service ใช้โค้ดล่าสุดแล้ว. อย่าลบหรือเปลี่ยนระบบ Apps Script เดิม
 
-- การยืนยัน LINE ใช้ ID token จาก LIFF; ต้องตรวจวิธีได้ token ของ channel ที่ใช้อยู่จริง
-- Report ใช้ `ADMIN_TOKEN` ชั่วคราว ควรเปลี่ยนเป็นสิทธิ์รายบุคคลสำหรับการใช้งานจริง
-- LINE worker แยก process และ retry สถานะ `sending` ค้างหลัง 2 นาทีด้วย retry key เดิม ตรวจสถานะ `failed` เมื่อเกิน 5 ครั้งผ่าน Report เพื่อแก้ไขด้วยผู้ดูแล
-- การอัปโหลดซ้ำพร้อมกันถูกล็อกด้วย `upload_token`; ถ้า Drive สำเร็จแต่ฐานข้อมูลล้มเหลวจะค้นไฟล์ชื่อเดิมเพื่อใช้ซ้ำ อย่างไรก็ตาม Drive อาจมีรูปกำพร้าจากข้อผิดพลาดที่ยังต้องตรวจตาม Record ID
-- รูปเก่าจาก Drive/Sheets ยังไม่ได้ import; ทดสอบรายการใหม่ก่อน
-- ยังไม่ได้ตรวจข้อความ LINE และหน้าฟอร์มเดิมแบบ pixel-to-pixel เพราะยังไม่มี source หน้า LIFF เดิม
-- ราคา Render เป็นไปตาม plan ที่เลือกใน Blueprint; ตรวจยอดก่อนสร้างบริการ ไม่บันทึก token หรือรหัสผ่านใน repository
+## ข้อจำกัด
 
-## ตรวจโค้ด
-
-`npm install` แล้ว `npm run check`; การทดสอบครบเส้นทางต้องใช้ LINE, Postgres และ Google Drive test credentials จริง
+- ข้อความเข้ากลุ่มส่งจาก LIFF browser ของผู้กรอกเท่านั้น; หากผู้ใช้ปิดหน้าก่อนส่ง ข้อความจะไม่ถูกส่งจากเซิร์ฟเวอร์ในภายหลัง
+- รายงาน `/report.html` ใช้ `ADMIN_TOKEN` สำหรับการทดสอบ ควรทำสิทธิ์รายบุคคลก่อนเปิดใช้งานจริง
+- ยังไม่ได้ย้ายข้อมูลเก่าจาก Sheets/Drive
