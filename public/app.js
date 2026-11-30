@@ -1,6 +1,27 @@
 const form=document.querySelector('#form'),notice=document.querySelector('#auth'),progress=document.querySelector('#progress'),button=document.querySelector('#submit');
 let liffId='';
 function show(message){progress.hidden=false;progress.textContent=message;}
+function restoreDraft(){
+  const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
+  if(!draft)return false;
+  for(const [key,value] of Object.entries(draft)){
+    const element=form.elements[key];if(!element)continue;
+    if(element instanceof RadioNodeList)element.value=value;
+    else element.value=key==='checkedAt'?new Date(value).toISOString().slice(0,16):value;
+  }
+  return true;
+}
+const pendingActions=document.createElement('div');pendingActions.className='pending-actions';pendingActions.hidden=true;
+const restoreButton=document.createElement('button');restoreButton.type='button';restoreButton.textContent='ใช้ข้อมูลรายการเดิม';
+restoreButton.addEventListener('click',()=>{if(restoreDraft())show('คืนค่าข้อมูลรายการเดิมแล้ว · เลือกรูปเดิมแล้วกดบันทึก');});
+const newButton=document.createElement('button');newButton.type='button';newButton.textContent='เริ่มรายการใหม่';
+newButton.addEventListener('click',()=>{
+  if(!confirm('เริ่มรายการใหม่? รายการเดิมจะยังอยู่ในระบบและอาจต้องตรวจสอบภายหลัง'))return;
+  localStorage.removeItem('piecePending');localStorage.removeItem('pieceDraft');
+  form.reset();form.elements.image.value='';pendingActions.hidden=true;
+  show('เริ่มรายการใหม่แล้ว · กรอกข้อมูลและเลือกรูปใหม่ก่อนบันทึก');
+});
+pendingActions.append(restoreButton,newButton);progress.after(pendingActions);
 async function init(){
   try{
     const config=await (await fetch('/api/config')).json();liffId=config.liffId;
@@ -14,8 +35,8 @@ async function init(){
     form.elements.checkedAt.value=now.toISOString().slice(0,16);
     const pending=localStorage.getItem('piecePending');
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(pending&&draft){for(const [key,value] of Object.entries(draft)){const element=form.elements[key];if(!element)continue;if(element instanceof RadioNodeList)element.value=value;else element.value=key==='checkedAt'?new Date(value).toISOString().slice(0,16):value;}}
-    if(pending)show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);
+    if(pending&&draft)restoreDraft();
+    if(pending){pendingActions.hidden=false;show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);}
   }catch(e){notice.textContent=`เปิดแบบฟอร์มไม่ได้: ${e.message}`;}
 }
 async function api(url,options={}){
@@ -49,6 +70,12 @@ form.addEventListener('submit',async event=>{
   try{
     const fields=Object.fromEntries(new FormData(form).entries());delete fields.image;
     fields.recordId=id;fields.checkedAt=new Date(fields.checkedAt).toISOString();
+    const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
+    if(draft&&Object.keys(fields).some(key=>fields[key]!==draft[key])){
+      pendingActions.hidden=false;
+      show(`รายการ ${id} มีข้อมูลต่างจากที่บันทึกไว้ · กด “ใช้ข้อมูลรายการเดิม” เพื่อทำต่อ หรือ “เริ่มรายการใหม่” หากต้องการเปลี่ยนข้อมูล`);
+      button.disabled=false;return;
+    }
     if(!localStorage.getItem('pieceDraft'))localStorage.setItem('pieceDraft',JSON.stringify(fields));
     show('กำลังบันทึกข้อมูล…');
     let {record}=await api('/api/records',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(fields)});
@@ -62,6 +89,7 @@ form.addEventListener('submit',async event=>{
     await notifyInChat(id,fields);
     try{await api(`/api/records/${encodeURIComponent(id)}/notified`,{method:'POST'});localStorage.removeItem('pieceAckPending');}catch(e){console.warn('Notification acknowledgement delayed:',e.message);}
     localStorage.removeItem('piecePending');localStorage.removeItem('pieceDraft');
+    pendingActions.hidden=true;
     show(`บันทึกข้อมูลและรูปครบแล้ว\nเลขที่บันทึก: ${id}\nส่งข้อความเข้ากลุ่ม LINE แล้ว`);
     form.reset();button.disabled=false;
   }catch(e){show(`รายการ ${id} ยังไม่เสร็จ: ${e.message}\nตรวจรายการหรือกดบันทึกอีกครั้งด้วยข้อมูลและรูปเดิม`);button.disabled=false;}
