@@ -8,7 +8,7 @@ form.addEventListener('submit',async e=>{
     summary.textContent=`แสดง ${result.records.length} รายการล่าสุด`;
     for(const r of result.records){
       const tr=document.createElement('tr');
-      for(const value of [new Date(r.checkedAt).toLocaleString('th-TH'),r.inspectionType,r.machineNo,r.partCode,r.inspectionStatus,`${r.status} · LINE ${r.notificationStatus}`]){
+      for(const value of [new Date(r.checkedAt).toLocaleString('th-TH'),r.inspectionType,r.machineNo,r.partCode,r.moldNo||'-',r.inspectionStatus,`${r.status} · LINE ${r.notificationStatus}`]){
         const td=document.createElement('td');td.textContent=value;tr.append(td);
       }
       const td=document.createElement('td');
