@@ -1,6 +1,14 @@
 const form=document.querySelector('#form'),notice=document.querySelector('#auth'),progress=document.querySelector('#progress'),button=document.querySelector('#submit');
 let liffId='';
+let partCodes=new Set();
 function show(message){progress.hidden=false;progress.textContent=message;}
+async function loadParts(){
+  const response=await fetch('/parts.json');
+  if(!response.ok)throw new Error('โหลด Master Data รหัสชิ้นงานไม่สำเร็จ');
+  partCodes=new Set((await response.json()).map(code=>String(code).trim().toUpperCase()).filter(Boolean));
+  const options=document.querySelector('#partOptions');
+  options.replaceChildren(...[...partCodes].map(code=>new Option(code,code)));
+}
 function restoreDraft(){
   const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
   if(!draft)return false;
@@ -28,6 +36,7 @@ async function init(){
     if(!liffId||!window.liff)throw new Error('ยังไม่ได้ตั้งค่า LIFF_ID');
     await liff.init({liffId});
     if(!liff.isLoggedIn()){liff.login();return;}
+    await loadParts();
     notice.textContent='เชื่อมต่อ LINE แล้ว';form.hidden=false;
     try{
       const profile=await liff.getProfile();
@@ -43,6 +52,7 @@ async function init(){
     form.elements.checkedAt.value=now.toISOString().slice(0,16);
     const pending=localStorage.getItem('piecePending');
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
+    if(!draft&&!partCodes.has(fields.partCode.trim().toUpperCase()))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
     if(pending&&draft){form.elements.moldNo.required=!!draft.moldNo;restoreDraft();}
     if(pending){pendingActions.hidden=false;show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);}
   }catch(e){notice.textContent=`เปิดแบบฟอร์มไม่ได้: ${e.message}`;}
