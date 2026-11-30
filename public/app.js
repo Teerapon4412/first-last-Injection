@@ -1,15 +1,6 @@
 const form=document.querySelector('#form'),notice=document.querySelector('#auth'),progress=document.querySelector('#progress'),button=document.querySelector('#submit');
 let liffId='';
-let partCodes=new Set();
 function show(message){progress.hidden=false;progress.textContent=message;}
-async function loadMasterData(){
-  const [partsResponse,moldsResponse]=await Promise.all([fetch('/parts.json'),fetch('/molds.json')]);
-  if(!partsResponse.ok||!moldsResponse.ok)throw new Error('โหลด Master Data ไม่สำเร็จ');
-  const [parts,molds]=await Promise.all([partsResponse.json(),moldsResponse.json()]);
-  partCodes=new Set(parts.map(code=>String(code).trim().toUpperCase()));
-  document.querySelector('#partOptions').replaceChildren(...[...partCodes].map(code=>new Option(code,code)));
-  document.querySelector('#moldNo').append(...molds.map(mold=>new Option(`${mold.number} · ${mold.name}`,mold.number)));
-}
 function restoreDraft(){
   const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
   if(!draft)return false;
@@ -37,7 +28,6 @@ async function init(){
     if(!liffId||!window.liff)throw new Error('ยังไม่ได้ตั้งค่า LIFF_ID');
     await liff.init({liffId});
     if(!liff.isLoggedIn()){liff.login();return;}
-    await loadMasterData();
     notice.textContent='เชื่อมต่อ LINE แล้ว';form.hidden=false;
     try{
       const profile=await liff.getProfile();
@@ -89,7 +79,6 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form).entries());delete fields.image;
     fields.recordId=id;fields.checkedAt=new Date(fields.checkedAt).toISOString();
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(!draft&&!partCodes.has(fields.partCode.trim().toUpperCase()))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
     if(!draft&&!fields.moldNo)throw new Error('กรุณาเลือก Number Mold');
     if(!draft)fields.partCode=fields.partCode.trim().toUpperCase();
     if(draft&&Object.keys(fields).some(key=>(fields[key]||'')!==(draft[key]||''))){
