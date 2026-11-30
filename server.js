@@ -5,13 +5,11 @@ import { google } from 'googleapis';
 import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 
 const app = express();
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const required = process.env.WORKER_ONLY==='true'
-  ? ['DATABASE_URL','LINE_CHANNEL_ACCESS_TOKEN','LINE_GROUP_ID']
-  : ['DATABASE_URL','LINE_CHANNEL_ID','LIFF_ID','GOOGLE_OAUTH_CLIENT_ID','GOOGLE_OAUTH_CLIENT_SECRET','GOOGLE_OAUTH_REFRESH_TOKEN','GOOGLE_DRIVE_FOLDER_ID','ADMIN_TOKEN'];
+const required = ['DATABASE_URL','LINE_CHANNEL_ID','LIFF_ID','GOOGLE_OAUTH_CLIENT_ID','GOOGLE_OAUTH_CLIENT_SECRET','GOOGLE_OAUTH_REFRESH_TOKEN','GOOGLE_DRIVE_FOLDER_ID','ADMIN_TOKEN'];
 const missing = required.filter(k => !process.env[k]);
 if (missing.length) console.warn('Missing configuration:', missing.join(', '));
 const oauth = new google.auth.OAuth2(process.env.GOOGLE_OAUTH_CLIENT_ID, process.env.GOOGLE_OAUTH_CLIENT_SECRET);
@@ -31,7 +29,15 @@ async function lineUser(req,res,next) {
     const body = new URLSearchParams({id_token:token,client_id:process.env.LINE_CHANNEL_ID});
     const reply = await fetch('https://api.line.me/oauth2/v2.1/verify',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body});
     const data = await reply.json();
-    if (!reply.ok || !data.sub || String(data.aud)!==String(process.env.LINE_CHANNEL_ID)) return res.status(401).json({ok:false,error:'LINE token ไม่ถูกต้อง'});
+    if (!reply.ok) {
+      const reason = String(data.error_description||data.error||'unknown').slice(0,100);
+      console.warn('LINE ID token verification failed:',reply.status,reason);
+      return res.status(401).json({ok:false,error:reason==='IdToken expired.'?'LINE token หมดอายุ กรุณาเปิด LIFF ใหม่':'LINE token ไม่ผ่านการตรวจสอบ กรุณาตรวจ LINE_CHANNEL_ID และเปิด LIFF ใหม่'});
+    }
+    if (!data.sub || String(data.aud)!==String(process.env.LINE_CHANNEL_ID)) {
+      console.warn('LINE ID token audience or subject mismatch');
+      return res.status(401).json({ok:false,error:'LINE Channel ID ไม่ตรงกับ LIFF'});
+    }
     req.userId = data.sub;
     next();
   } catch(e) { next(e); }
@@ -98,6 +104,13 @@ app.post('/api/records/:id/image',lineUser,upload.single('image'),async(req,res,
     next(e);
   }
 });
+app.post('/api/records/:id/notified',lineUser,async(req,res,next)=>{
+  try {
+    const {rows:[row]}=await db.query("UPDATE piece_inspections SET notification_status='sent',notification_sent_at=now(),notification_error=NULL,updated_at=now() WHERE record_id=$1 AND user_id=$2 AND status='complete' RETURNING *",[req.params.id,req.userId]);
+    if(!row)return res.status(404).json({ok:false,error:'ไม่พบรายการที่บันทึกครบ'});
+    res.json({ok:true,record:exposed(row)});
+  }catch(e){next(e);}
+});
 app.get('/api/report',admin,async(req,res,next)=>{
   try {
     const limit=Math.min(Math.max(Number(req.query.limit)||50,1),200);
@@ -115,28 +128,6 @@ app.get('/api/report/:id/image',admin,async(req,res,next)=>{
   }catch(e){next(e);}
 });
 
-async function dispatchLine() {
-  if(missing.length)return;
-  const {rows}=await db.query(`UPDATE piece_inspections SET notification_status='sending',notification_attempts=notification_attempts+1,updated_at=now()
-    WHERE record_id=(SELECT record_id FROM piece_inspections WHERE status='complete' AND
-      (notification_status='pending' OR (notification_status='failed' AND updated_at<now()-interval '1 minute'*power(2,notification_attempts)) OR (notification_status='sending' AND updated_at<now()-interval '2 minutes'))
-      AND notification_attempts<5 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING *`);
-  const row=rows[0]; if(!row)return;
-  try {
-    const message=`${row.inspection_type} ${row.inspection_status}\nเครื่อง ${row.machine_no} · ${row.part_code}\nผู้แจ้ง ${row.reporter_name}\nRecord ID: ${row.record_id}`;
-    const h=createHash('sha256').update(row.record_id).digest('hex');
-    const retryKey=`${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
-    const reply=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{authorization:`Bearer ${process.env.LINE_CHANNEL_ACCESS_TOKEN}`,'content-type':'application/json','X-Line-Retry-Key':retryKey},body:JSON.stringify({to:process.env.LINE_GROUP_ID,messages:[{type:'text',text:message}]})});
-    // 409 with this stable retry key means LINE already accepted the request.
-    if(!reply.ok && reply.status!==409)throw new Error(`LINE HTTP ${reply.status}: ${(await reply.text()).slice(0,200)}`);
-    await db.query("UPDATE piece_inspections SET notification_status='sent',notification_sent_at=now(),notification_error=NULL WHERE record_id=$1",[row.record_id]);
-  }catch(e){await db.query("UPDATE piece_inspections SET notification_status='failed',notification_error=$2 WHERE record_id=$1",[row.record_id,String(e.message).slice(0,300)]);}
-}
 app.use((err,_req,res,_next)=>{console.error(err);res.status(err.code==='LIMIT_FILE_SIZE'?413:500).json({ok:false,error:err.code==='LIMIT_FILE_SIZE'?'รูปใหญ่เกิน 5 MB':'ระบบขัดข้อง กรุณาตรวจสถานะก่อนส่งซ้ำ'});});
 if(!missing.length){const ddl=await readFile(new URL('./schema.sql',import.meta.url),'utf8');await db.query(ddl);}
-if(process.env.WORKER_ONLY==='true'){
-  if(missing.length)throw new Error('Worker configuration incomplete');
-  setInterval(()=>dispatchLine().catch(console.error),10000);
-  dispatchLine().catch(console.error);
-}else app.listen(process.env.PORT||3000,()=>console.log('First/Last test listening'));
+app.listen(process.env.PORT||3000,()=>console.log('First/Last test listening'));
