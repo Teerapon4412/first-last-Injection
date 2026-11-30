@@ -20,8 +20,17 @@ async function init(){
 }
 async function api(url,options={}){
   const token=liff.getIDToken();if(!token)throw new Error('ไม่พบ LINE ID token');
+  // LIFF browser cannot call liff.login() again. A fresh launch is required
+  // when its one-hour ID token has expired.
+  try {
+    const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if(Number(payload.exp)*1000<=Date.now()+30000)throw new Error('LINE token หมดอายุ กรุณาปิดหน้าต่าง LIFF แล้วเปิดลิงก์จากกลุ่ม LINE ใหม่ เลือกรูปเดิมและกดบันทึกอีกครั้ง');
+  }catch(e){if(e.message.startsWith('LINE token หมดอายุ'))throw e;}
   const response=await fetch(url,{...options,headers:{...(options.headers||{}),authorization:`Bearer ${token}`}});
-  const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||`HTTP ${response.status}`);return result;
+  const result=await response.json();if(!response.ok||!result.ok){
+    if(response.status===401&&result.error?.includes('token หมดอายุ'))throw new Error('LINE token หมดอายุ กรุณาปิดหน้าต่าง LIFF แล้วเปิดลิงก์จากกลุ่ม LINE ใหม่ เลือกรูปเดิมและกดบันทึกอีกครั้ง');
+    throw new Error(result.error||`HTTP ${response.status}`);
+  }return result;
 }
 async function notifyInChat(id,fields){
   if(localStorage.getItem(`pieceNotified:${id}`)==='sent')return;
