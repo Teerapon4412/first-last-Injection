@@ -1,6 +1,15 @@
 const form=document.querySelector('#form'),notice=document.querySelector('#auth'),progress=document.querySelector('#progress'),button=document.querySelector('#submit');
 let liffId='';
+let partCodes=new Set();
 function show(message){progress.hidden=false;progress.textContent=message;}
+async function loadMasterData(){
+  const [partsResponse,moldsResponse]=await Promise.all([fetch('/parts.json'),fetch('/molds.json')]);
+  if(!partsResponse.ok||!moldsResponse.ok)throw new Error('โหลด Master Data ไม่สำเร็จ');
+  const [parts,molds]=await Promise.all([partsResponse.json(),moldsResponse.json()]);
+  partCodes=new Set(parts.map(code=>String(code).trim().toUpperCase()));
+  document.querySelector('#partOptions').replaceChildren(...[...partCodes].map(code=>new Option(code,code)));
+  document.querySelector('#moldNo').append(...molds.map(mold=>new Option(`${mold.number} · ${mold.name}`,mold.number)));
+}
 function restoreDraft(){
   const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
   if(!draft)return false;
@@ -18,7 +27,7 @@ const newButton=document.createElement('button');newButton.type='button';newButt
 newButton.addEventListener('click',()=>{
   if(!confirm('เริ่มรายการใหม่? รายการเดิมจะยังอยู่ในระบบและอาจต้องตรวจสอบภายหลัง'))return;
   localStorage.removeItem('piecePending');localStorage.removeItem('pieceDraft');
-  form.reset();form.elements.image.value='';pendingActions.hidden=true;
+  form.reset();form.elements.image.value='';form.elements.moldNo.required=true;pendingActions.hidden=true;
   show('เริ่มรายการใหม่แล้ว · กรอกข้อมูลและเลือกรูปใหม่ก่อนบันทึก');
 });
 pendingActions.append(restoreButton,newButton);progress.after(pendingActions);
@@ -28,14 +37,23 @@ async function init(){
     if(!liffId||!window.liff)throw new Error('ยังไม่ได้ตั้งค่า LIFF_ID');
     await liff.init({liffId});
     if(!liff.isLoggedIn()){liff.login();return;}
+    await loadMasterData();
     notice.textContent='เชื่อมต่อ LINE แล้ว';form.hidden=false;
+    try{
+      const profile=await liff.getProfile();
+      document.querySelector('#lineName').textContent=profile.displayName;
+      const picture=document.querySelector('#profilePicture');
+      if(profile.pictureUrl)picture.src=profile.pictureUrl;
+      document.querySelector('#lineProfile').hidden=false;
+      if(!form.elements.reporterName.value)form.elements.reporterName.value=profile.displayName;
+    }catch(e){console.warn('LINE profile unavailable:',e.message);}
     const ackId=localStorage.getItem('pieceAckPending');
     if(ackId)api(`/api/records/${encodeURIComponent(ackId)}/notified`,{method:'POST'}).then(()=>localStorage.removeItem('pieceAckPending')).catch(()=>{});
     const now=new Date();now.setMinutes(now.getMinutes()-now.getTimezoneOffset());
     form.elements.checkedAt.value=now.toISOString().slice(0,16);
     const pending=localStorage.getItem('piecePending');
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(pending&&draft)restoreDraft();
+    if(pending&&draft){form.elements.moldNo.required=!!draft.moldNo;restoreDraft();}
     if(pending){pendingActions.hidden=false;show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);}
   }catch(e){notice.textContent=`เปิดแบบฟอร์มไม่ได้: ${e.message}`;}
 }
@@ -71,7 +89,10 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form).entries());delete fields.image;
     fields.recordId=id;fields.checkedAt=new Date(fields.checkedAt).toISOString();
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(draft&&Object.keys(fields).some(key=>fields[key]!==draft[key])){
+    if(!draft&&!partCodes.has(fields.partCode.trim().toUpperCase()))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
+    if(!draft&&!fields.moldNo)throw new Error('กรุณาเลือก Number Mold');
+    if(!draft)fields.partCode=fields.partCode.trim().toUpperCase();
+    if(draft&&Object.keys(fields).some(key=>(fields[key]||'')!==(draft[key]||''))){
       pendingActions.hidden=false;
       show(`รายการ ${id} มีข้อมูลต่างจากที่บันทึกไว้ · กด “ใช้ข้อมูลรายการเดิม” เพื่อทำต่อ หรือ “เริ่มรายการใหม่” หากต้องการเปลี่ยนข้อมูล`);
       button.disabled=false;return;
