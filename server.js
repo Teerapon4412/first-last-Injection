@@ -128,6 +128,12 @@ app.get('/api/report/:id/image',admin,async(req,res,next)=>{
   }catch(e){next(e);}
 });
 
-app.use((err,_req,res,_next)=>{console.error(err);res.status(err.code==='LIMIT_FILE_SIZE'?413:500).json({ok:false,error:err.code==='LIMIT_FILE_SIZE'?'รูปใหญ่เกิน 5 MB':'ระบบขัดข้อง กรุณาตรวจสถานะก่อนส่งซ้ำ'});});
+app.use((err,_req,res,_next)=>{
+  const googleCode=String(err?.response?.data?.error||err?.code||err?.message||'');
+  // Google SDK errors may embed OAuth credentials in request config. Log only a code.
+  console.error('Request failed:',googleCode.slice(0,80));
+  const deletedClient=googleCode==='deleted_client';
+  res.status(err.code==='LIMIT_FILE_SIZE'?413:500).json({ok:false,error:err.code==='LIMIT_FILE_SIZE'?'รูปใหญ่เกิน 5 MB':deletedClient?'Google OAuth client ถูกลบ กรุณาสร้าง OAuth Client ใหม่และอัปเดตค่า Google ใน Render':'ระบบขัดข้อง กรุณาตรวจสถานะก่อนส่งซ้ำ'});
+});
 if(!missing.length){const ddl=await readFile(new URL('./schema.sql',import.meta.url),'utf8');await db.query(ddl);}
 app.listen(process.env.PORT||3000,()=>console.log('First/Last test listening'));
