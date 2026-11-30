@@ -1,0 +1,1 @@
+{"name":"first-last-render","version":"0.1.0","private":true,"type":"module","scripts":{"start":"node server.js","check":"node --check server.js && node --check public/app.js && node --check public/report.js"},"dependencies":{"express":"^4.21.2","pg":"^8.13.1","googleapis":"^144.0.0","multer":"^2.5.0"},"engines":{"node":">=20"}}
