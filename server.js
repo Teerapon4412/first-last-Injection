@@ -51,9 +51,9 @@ function validate(p) {
   const keys=['recordId','reporterName','inspectionType','machineNo','partCode','checkedAt','leaderName','shift','inspectionStatus'];
   for (const k of keys) if (!String(p[k]||'').trim()) throw new Error('กรุณากรอก '+k);
   if (!safeId(p.recordId) || !['First Piece','Last Piece'].includes(p.inspectionType) || !['OK','NG'].includes(p.inspectionStatus) || !Number.isFinite(Date.parse(p.checkedAt))) throw new Error('ข้อมูลไม่ถูกต้อง');
-  for (const k of keys) if (String(p[k]).length>200) throw new Error('ข้อมูลยาวเกินไป');
+  for (const k of [...keys,'moldNo']) if (String(p[k]||'').length>200) throw new Error('ข้อมูลยาวเกินไป');
 }
-function exposed(row) {return {recordId:row.record_id,reporterName:row.reporter_name,inspectionType:row.inspection_type,machineNo:row.machine_no,partCode:row.part_code,checkedAt:row.checked_at,leaderName:row.leader_name,shift:row.shift,inspectionStatus:row.inspection_status,status:row.status,notificationStatus:row.notification_status,hasImage:!!row.image_file_id};}
+function exposed(row) {return {recordId:row.record_id,reporterName:row.reporter_name,inspectionType:row.inspection_type,machineNo:row.machine_no,partCode:row.part_code,moldNo:row.mold_no||'',checkedAt:row.checked_at,leaderName:row.leader_name,shift:row.shift,inspectionStatus:row.inspection_status,status:row.status,notificationStatus:row.notification_status,hasImage:!!row.image_file_id};}
 
 app.get('/health',(_req,res)=>res.json({ok:true}));
 app.get('/api/config',(_req,res)=>res.json({liffId:process.env.LIFF_ID||''}));
@@ -61,11 +61,11 @@ app.post('/api/records',lineUser,async(req,res,next)=>{
   try {
     const p=req.body;
     try{validate(p);}catch(e){return res.status(400).json({ok:false,error:e.message});}
-    await db.query(`INSERT INTO piece_inspections(record_id,user_id,reporter_name,inspection_type,machine_no,part_code,checked_at,leader_name,shift,inspection_status)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(record_id) DO NOTHING`,[p.recordId,req.userId,p.reporterName,p.inspectionType,p.machineNo,p.partCode,p.checkedAt,p.leaderName,p.shift,p.inspectionStatus]);
+    await db.query(`INSERT INTO piece_inspections(record_id,user_id,reporter_name,inspection_type,machine_no,part_code,checked_at,leader_name,shift,inspection_status,mold_no)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(record_id) DO NOTHING`,[p.recordId,req.userId,p.reporterName,p.inspectionType,p.machineNo,p.partCode,p.checkedAt,p.leaderName,p.shift,p.inspectionStatus,p.moldNo||null]);
     const {rows:[row]}=await db.query('SELECT * FROM piece_inspections WHERE record_id=$1',[p.recordId]);
     if(row.user_id!==req.userId) return res.status(409).json({ok:false,error:'เลขที่บันทึกถูกใช้แล้ว'});
-    if(row.inspection_type!==p.inspectionType||row.machine_no!==p.machineNo||row.part_code!==p.partCode||row.inspection_status!==p.inspectionStatus||row.reporter_name!==p.reporterName||row.leader_name!==p.leaderName||row.shift!==p.shift||new Date(row.checked_at).getTime()!==Date.parse(p.checkedAt))
+    if(row.inspection_type!==p.inspectionType||row.machine_no!==p.machineNo||row.part_code!==p.partCode||row.mold_no!==(p.moldNo||null)||row.inspection_status!==p.inspectionStatus||row.reporter_name!==p.reporterName||row.leader_name!==p.leaderName||row.shift!==p.shift||new Date(row.checked_at).getTime()!==Date.parse(p.checkedAt))
       return res.status(409).json({ok:false,error:'ข้อมูลรายการเดิมไม่ตรงกับแบบฟอร์ม กรุณาตรวจรายการค้างก่อนส่งใหม่'});
     res.json({ok:true,record:exposed(row)});
   }catch(e){next(e);}
