@@ -149,7 +149,7 @@ app.get('/api/report/export',admin,async(req,res,next)=>{
     const {rows}=await db.query('SELECT * FROM piece_inspections ORDER BY checked_at DESC, record_id DESC');
     res.set({'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','content-disposition':`attachment; filename="First_Last_Piece_${new Date().toISOString().slice(0,10)}.xlsx"`,'cache-control':'no-store'});
     const workbook=new ExcelJS.stream.xlsx.WorkbookWriter({stream:res,useStyles:true});
-    const sheet=workbook.addWorksheet('First Last Piece');
+    const sheet=workbook.addWorksheet('First Last Piece',{views:[{state:'frozen',ySplit:1}]});
     sheet.columns=[
       {header:'เลขที่รายการ',key:'recordId',width:37},
       {header:'วันเวลาตรวจ (ไทย)',key:'checkedAt',width:22},
@@ -165,7 +165,6 @@ app.get('/api/report/export',admin,async(req,res,next)=>{
       {header:'สถานะแจ้ง LINE',key:'notificationStatus',width:19},
       {header:'มีรูป',key:'hasImage',width:12}
     ];
-    sheet.views=[{state:'frozen',ySplit:1}];
     sheet.autoFilter='A1:M1';
     sheet.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF126E83'}};});
     sheet.getRow(1).commit();
