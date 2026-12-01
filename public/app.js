@@ -179,6 +179,7 @@ form.addEventListener('submit',async event=>{
     pendingActions.hidden=true;
     show(`บันทึกข้อมูลและรูปครบแล้ว\nเลขที่บันทึก: ${id}\nส่งข้อความเข้ากลุ่ม LINE แล้ว`);
     form.reset();form.elements.reporterName.value=lineName;button.disabled=false;
+    if(liff.isInClient())setTimeout(()=>liff.closeWindow(),900);
   }catch(e){show(`รายการ ${id} ยังไม่เสร็จ: ${e.message}\nตรวจรายการหรือกดบันทึกอีกครั้งด้วยข้อมูลและรูปเดิม`);button.disabled=false;}
 });
 init();
