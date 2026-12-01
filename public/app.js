@@ -2,6 +2,37 @@ const form=document.querySelector('#form'),notice=document.querySelector('#auth'
 let liffId='';
 let partCodes=new Set();
 let moldNumbers=new Set();
+function searchableOptions(inputId,items){
+  const input=document.querySelector(`#${inputId}`);
+  const list=document.createElement('div');list.className='search-results';list.setAttribute('role','listbox');list.hidden=true;
+  input.removeAttribute('list');input.after(list);
+  let matches=[];let selected=0;
+  function close(){list.hidden=true;list.replaceChildren();}
+  function choose(item){input.value=item.value;input.dispatchEvent(new Event('change',{bubbles:true}));close();}
+  function render(){
+    const query=input.value.trim().toLocaleLowerCase();
+    matches=items.filter(item=>!query||item.label.toLocaleLowerCase().includes(query)).slice(0,30);
+    selected=0;list.replaceChildren();
+    for(const [index,item] of matches.entries()){
+      const option=document.createElement('button');option.type='button';option.className='search-option';
+      option.setAttribute('role','option');option.textContent=item.label;
+      option.addEventListener('pointerdown',event=>{event.preventDefault();choose(item);});
+      option.addEventListener('click',()=>choose(item));list.append(option);
+    }
+    list.hidden=!matches.length;
+  }
+  input.addEventListener('input',render);input.addEventListener('focus',render);
+  input.addEventListener('keydown',event=>{
+    if(list.hidden)return;
+    if(event.key==='Escape'){close();return;}
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();selected=(selected+(event.key==='ArrowDown'?1:-1)+matches.length)%matches.length;
+      list.children[selected]?.scrollIntoView({block:'nearest'});return;
+    }
+    if(event.key==='Enter'&&matches.length){event.preventDefault();choose(matches[selected]);}
+  });
+  input.addEventListener('blur',()=>setTimeout(close,150));
+}
 function show(message){progress.hidden=false;progress.textContent=message;}
 async function loadParts(){
   const response=await fetch('/parts.json');
@@ -9,6 +40,7 @@ async function loadParts(){
   partCodes=new Set((await response.json()).map(code=>String(code).trim().toUpperCase()).filter(Boolean));
   const options=document.querySelector('#partOptions');
   options.replaceChildren(...[...partCodes].map(code=>new Option(code,code)));
+  searchableOptions('partCode',[...partCodes].map(code=>({value:code,label:code})));
 }
 async function loadMolds(){
   const response=await fetch('/molds.json');
@@ -16,6 +48,7 @@ async function loadMolds(){
   const molds=await response.json();
   moldNumbers=new Set(molds.map(item=>String(item.number).trim()));
   document.querySelector('#moldOptions').replaceChildren(...molds.map(item=>new Option(`${item.number} · ${item.name}`,item.number)));
+  searchableOptions('moldNo',molds.map(item=>({value:String(item.number),label:`${item.number} · ${item.name}`})));
 }
 function restoreDraft(){
   const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
