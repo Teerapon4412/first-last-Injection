@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
 import sharp from 'sharp';
+import ExcelJS from 'exceljs';
 
 const app = express();
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -142,6 +143,40 @@ app.get('/api/report',admin,async(req,res,next)=>{
     const {rows}=await db.query('SELECT * FROM piece_inspections ORDER BY checked_at DESC LIMIT $1',[limit]);
     res.json({ok:true,records:rows.map(exposed)});
   }catch(e){next(e);}
+});
+app.get('/api/report/export',admin,async(req,res,next)=>{
+  try{
+    const {rows}=await db.query('SELECT * FROM piece_inspections ORDER BY checked_at DESC, record_id DESC');
+    res.set({'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','content-disposition':`attachment; filename="First_Last_Piece_${new Date().toISOString().slice(0,10)}.xlsx"`,'cache-control':'no-store'});
+    const workbook=new ExcelJS.stream.xlsx.WorkbookWriter({stream:res,useStyles:true});
+    const sheet=workbook.addWorksheet('First Last Piece');
+    sheet.columns=[
+      {header:'เลขที่รายการ',key:'recordId',width:37},
+      {header:'วันเวลาตรวจ (ไทย)',key:'checkedAt',width:22},
+      {header:'ประเภท',key:'inspectionType',width:18},
+      {header:'เครื่องจักร',key:'machineNo',width:14},
+      {header:'รหัสชิ้นงาน',key:'partCode',width:26},
+      {header:'Number Mold',key:'moldNo',width:17},
+      {header:'ผลการตรวจ',key:'inspectionStatus',width:15},
+      {header:'ชื่อ Leader',key:'leaderName',width:25},
+      {header:'Shift',key:'shift',width:17},
+      {header:'ชื่อผู้แจ้ง LINE',key:'reporterName',width:27},
+      {header:'สถานะบันทึก',key:'status',width:19},
+      {header:'สถานะแจ้ง LINE',key:'notificationStatus',width:19},
+      {header:'มีรูป',key:'hasImage',width:12}
+    ];
+    sheet.views=[{state:'frozen',ySplit:1}];
+    sheet.autoFilter='A1:M1';
+    sheet.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF126E83'}};});
+    sheet.getRow(1).commit();
+    for(const row of rows){
+      const checkedAt=new Date(new Date(row.checked_at).getTime()+7*60*60*1000);
+      const excelRow=sheet.addRow({recordId:row.record_id,checkedAt,inspectionType:row.inspection_type,machineNo:row.machine_no,partCode:row.part_code,moldNo:row.mold_no||'',inspectionStatus:row.inspection_status,leaderName:row.leader_name,shift:row.shift,reporterName:row.reporter_name,status:row.status,notificationStatus:row.notification_status,hasImage:row.image_file_id?'มี':'ไม่มี'});
+      excelRow.getCell('checkedAt').numFmt='dd/mm/yyyy hh:mm';
+      excelRow.commit();
+    }
+    sheet.commit();await workbook.commit();
+  }catch(e){if(res.headersSent){console.error('Report export failed:',e.message);res.destroy();}else next(e);}
 });
 app.get('/api/report/:id/image',admin,async(req,res,next)=>{
   try {
