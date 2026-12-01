@@ -1,1 +1,45 @@
-<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report · INJ F1</title><link rel="stylesheet" href="style.css"><script type="module" src="report.js"></script></head><body><header><div class="brand">INJ F1 <span>· Report</span></div><a href="/">บันทึกข้อมูล</a></header><main class="wide"><div class="eyebrow">ข้อมูลการตรวจ</div><h1>First / Last Piece Report</h1><p class="intro">แสดงรายการล่าสุดที่บันทึกในระบบทดสอบ</p><form id="access" class="access"><label>รหัสผู้ดูรายงาน<input id="key" type="password" autocomplete="off" required></label><button>เปิดรายงาน</button><button type="button" id="exportExcel" disabled>ดาวน์โหลด Excel</button></form><div id="summary"></div><div class="table-wrap"><table><thead><tr><th>เวลาตรวจ</th><th>ประเภท</th><th>เครื่อง</th><th>Part Code</th><th>Number Mold</th><th>ผล</th><th>สถานะ</th><th>รูป</th></tr></thead><tbody id="rows"></tbody></table></div></main></body></html>
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Injection F1 — First & Last Piece Inspection Dashboard</title>
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="dashboard.css">
+  <script type="module" src="report.js"></script>
+</head>
+<body>
+  <header><div class="brand">INJ F1 <span>· Inspection Dashboard</span></div><a href="/">บันทึกข้อมูล</a></header>
+  <main class="wide dashboard">
+    <div class="eyebrow">Injection F1</div>
+    <h1>First & Last Piece Inspection Dashboard</h1>
+    <p class="intro">สรุปผลการตรวจชิ้นงานและติดตามรายการย้อนหลัง</p>
+    <form id="access" class="access"><label>รหัสผู้ดูรายงาน<input id="key" type="password" autocomplete="off" required></label><button>เปิด Dashboard</button></form>
+    <div id="summary" role="status"></div>
+    <section id="dashboardContent" hidden>
+      <form id="filters" class="dashboard-filters">
+        <label>ตั้งแต่วันที่<input type="date" name="from"></label>
+        <label>ถึงวันที่<input type="date" name="to"></label>
+        <label>เครื่องจักร<select name="machine" id="machineFilter"><option value="">ทุกเครื่อง</option></select></label>
+        <label>ประเภท<select name="type"><option value="">ทุกประเภท</option><option>First Piece</option><option>Last Piece</option></select></label>
+        <label>ผลตรวจ<select name="result"><option value="">ทุกผล</option><option>OK</option><option>NG</option></select></label>
+        <button type="submit">แสดงผล</button><button type="button" id="clearFilters" class="secondary">ล้างตัวกรอง</button>
+      </form>
+      <div class="dashboard-actions"><span id="periodLabel">ทุกช่วงเวลา</span><button type="button" id="exportExcel" disabled>ดาวน์โหลด Excel</button></div>
+      <section class="kpis" aria-label="สรุปจำนวนรายการ">
+        <div class="kpi"><span>รายการทั้งหมด</span><strong id="totalCount">0</strong></div>
+        <div class="kpi first"><span>First Piece</span><strong id="firstCount">0</strong></div>
+        <div class="kpi last"><span>Last Piece</span><strong id="lastCount">0</strong></div>
+        <div class="kpi ok"><span>ผล OK</span><strong id="okCount">0</strong></div>
+        <div class="kpi ng"><span>ผล NG</span><strong id="ngCount">0</strong></div>
+        <div class="kpi"><span>ส่ง LINE แล้ว</span><strong id="sentCount">0</strong></div>
+      </section>
+      <div class="dashboard-panels">
+        <section class="panel"><h2>รายการตามเครื่องจักร</h2><p>จำนวนรายการและ NG ในช่วงที่เลือก</p><div id="machineChart" class="bar-chart"></div></section>
+        <section class="panel"><h2>แนวโน้มรายวัน</h2><p>30 วันที่มีรายการล่าสุดในช่วงที่เลือก</p><div id="dailyChart" class="daily-chart"></div><div class="chart-legend"><span class="legend-total">ทั้งหมด</span><span class="legend-ng">NG</span></div></section>
+      </div>
+      <section class="panel records-panel"><div class="panel-title"><div><h2>รายการตรวจล่าสุด</h2><p id="recordCount"></p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>เวลาตรวจ</th><th>ประเภท</th><th>เครื่อง</th><th>Part Code</th><th>Number Mold</th><th>ผล</th><th>ชื่อผู้แจ้ง</th><th>Leader</th><th>สถานะ</th><th>รูป</th></tr></thead><tbody id="rows"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
