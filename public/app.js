@@ -120,7 +120,7 @@ async function notifyInChat(id,fields){
   if(!liff.isInClient() || liff.getContext()?.type!=='group')throw new Error('บันทึกครบแล้ว แต่ต้องเปิด LIFF จากลิงก์ในกลุ่ม LINE เพื่อแจ้งเตือน');
   const {imageUrl}=await api(`/api/records/${encodeURIComponent(id)}/notification-image`);
   const image=new URL(imageUrl,window.location.origin).href;
-  const ok=fields.inspectionStatus==='OK',color=ok?'#06a653':'#d93040';
+  const ok=fields.inspectionStatus==='OK',color=fields.inspectionType==='First Piece'?'#06a653':'#2474bb';
   const text=(value,color='#243746',weight='regular',size='xs')=>({type:'text',text:String(value),color,weight,size,wrap:true});
   const row=(label,value)=>({type:'box',layout:'horizontal',spacing:'xs',contents:[{...text(label,'#71808a'),flex:2},{...text(value),flex:3,align:'end'}]});
   const date=new Intl.DateTimeFormat('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(fields.checkedAt));
