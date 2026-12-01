@@ -27,7 +27,11 @@ exportButton.addEventListener('click',async()=>{
   const original=exportButton.textContent;exportButton.textContent='กำลังสร้าง Excel…';
   try{
     const response=await fetch('/api/report/export',{headers:{'x-admin-token':document.querySelector('#key').value}});
-    if(!response.ok){const result=await response.json();throw new Error(result.error||'ดาวน์โหลดไม่สำเร็จ');}
+    if(!response.ok){
+      const body=await response.text();let message='ดาวน์โหลดไม่สำเร็จ';
+      try{message=JSON.parse(body).error||message;}catch{}
+      throw new Error(message);
+    }
     const url=URL.createObjectURL(await response.blob());
     const link=document.createElement('a');link.href=url;link.download=`First_Last_Piece_${new Date().toISOString().slice(0,10)}.xlsx`;
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
