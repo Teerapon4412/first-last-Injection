@@ -5,7 +5,8 @@ import { google } from 'googleapis';
 import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
+import sharp from 'sharp';
 
 const app = express();
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -20,6 +21,7 @@ app.use(express.json({limit:'64kb'}));
 app.use(express.static(path.resolve('public')));
 const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1}});
 const safeId = id => /^[A-Za-z0-9_-]{8,100}$/.test(String(id||''));
+const imageSignature=(id,expires)=>createHmac('sha256',process.env.GOOGLE_OAUTH_CLIENT_SECRET||'').update(`line-image-v1:${id}:${expires}`).digest('hex');
 
 async function lineUser(req,res,next) {
   try {
@@ -109,6 +111,29 @@ app.post('/api/records/:id/notified',lineUser,async(req,res,next)=>{
     const {rows:[row]}=await db.query("UPDATE piece_inspections SET notification_status='sent',notification_sent_at=now(),notification_error=NULL,updated_at=now() WHERE record_id=$1 AND user_id=$2 AND status='complete' RETURNING *",[req.params.id,req.userId]);
     if(!row)return res.status(404).json({ok:false,error:'ไม่พบรายการที่บันทึกครบ'});
     res.json({ok:true,record:exposed(row)});
+  }catch(e){next(e);}
+});
+app.get('/api/records/:id/notification-image',lineUser,async(req,res,next)=>{
+  try{
+    if(!safeId(req.params.id))return res.status(400).json({ok:false,error:'เลขที่รายการไม่ถูกต้อง'});
+    const {rows:[row]}=await db.query("SELECT image_file_id FROM piece_inspections WHERE record_id=$1 AND user_id=$2 AND status='complete'",[req.params.id,req.userId]);
+    if(!row?.image_file_id)return res.status(404).json({ok:false,error:'ไม่พบรูปของรายการ'});
+    const expires=Math.floor(Date.now()/1000)+365*24*60*60;
+    const signature=imageSignature(req.params.id,expires);
+    res.json({ok:true,imageUrl:`/api/notification-images/${encodeURIComponent(req.params.id)}?expires=${expires}&signature=${signature}`});
+  }catch(e){next(e);}
+});
+app.get('/api/notification-images/:id',async(req,res,next)=>{
+  try{
+    const {id}=req.params,{expires,signature}=req.query;
+    if(!safeId(id)||typeof expires!=='string'||!/^\d{10}$/.test(expires)||Number(expires)<Date.now()/1000||typeof signature!=='string'||!(/^[a-f0-9]{64}$/.test(signature)))return res.status(403).end();
+    if(!process.env.GOOGLE_OAUTH_CLIENT_SECRET)return res.status(503).end();
+    if(!timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(imageSignature(id,expires),'hex')))return res.status(403).end();
+    const {rows:[row]}=await db.query("SELECT image_file_id FROM piece_inspections WHERE record_id=$1 AND status='complete'",[id]);
+    if(!row?.image_file_id)return res.status(404).end();
+    const response=await drive.files.get({fileId:row.image_file_id,alt:'media'},{responseType:'stream'});
+    res.set({'content-type':'image/jpeg','cache-control':'public, max-age=86400','x-content-type-options':'nosniff'});
+    response.data.on('error',next).pipe(sharp().rotate().resize({width:1024,height:1024,fit:'inside',withoutEnlargement:true}).jpeg({quality:78})).on('error',next).pipe(res);
   }catch(e){next(e);}
 });
 app.get('/api/report',admin,async(req,res,next)=>{
