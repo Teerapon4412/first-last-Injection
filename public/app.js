@@ -121,13 +121,13 @@ async function notifyInChat(id,fields){
   const {imageUrl}=await api(`/api/records/${encodeURIComponent(id)}/notification-image`);
   const image=new URL(imageUrl,window.location.origin).href;
   const ok=fields.inspectionStatus==='OK',color=ok?'#06a653':'#d93040';
-  const text=(value,color='#243746',weight='regular',size='sm')=>({type:'text',text:String(value),color,weight,size,wrap:true});
-  const row=(label,value)=>({type:'box',layout:'horizontal',spacing:'sm',contents:[{...text(label,'#71808a'),flex:2},{...text(value),flex:3,align:'end'}]});
+  const text=(value,color='#243746',weight='regular',size='xs')=>({type:'text',text:String(value),color,weight,size,wrap:true});
+  const row=(label,value)=>({type:'box',layout:'horizontal',spacing:'xs',contents:[{...text(label,'#71808a'),flex:2},{...text(value),flex:3,align:'end'}]});
   const date=new Intl.DateTimeFormat('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(fields.checkedAt));
   const details=[row('เครื่องจักร',fields.machineNo),row('รหัสชิ้นงาน',fields.partCode)];
   if(fields.moldNo)details.push(row('Number Mold',fields.moldNo));
-  details.push(row('ผลการตรวจ',fields.inspectionStatus),row('Leader',fields.leaderName),row('กะการทำงาน',fields.shift),row('วันที่ / เวลา',date));
-  const message={type:'flex',altText:`${fields.inspectionType} ${fields.inspectionStatus} · ${fields.machineNo} · ${fields.partCode}`,contents:{type:'bubble',size:'mega',header:{type:'box',layout:'horizontal',backgroundColor:color,paddingAll:'lg',contents:[text(ok?'✓ OK':'✕ NG','#ffffff','bold','xl'),{...text(`${fields.inspectionType} Inspection`,'#ffffff','bold','md'),align:'end'}]},body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'box',layout:'horizontal',spacing:'md',contents:[{type:'image',url:image,size:'full',aspectRatio:'1:1',aspectMode:'cover',flex:2},{type:'box',layout:'vertical',spacing:'sm',flex:3,contents:details}]},{type:'box',layout:'vertical',backgroundColor:ok?'#e8f8ee':'#fdecef',cornerRadius:'md',paddingAll:'md',contents:[{...text(`${ok?'✓':'✕'} ผลการตรวจ: ${fields.inspectionStatus}`,color,'bold','lg'),align:'center'}]},text(`ผู้แจ้ง: ${fields.reporterName}`,'#71808a'),text(`เลขที่ ${id}`,'#a0a9af','regular','xs')]}}};
+  details.push(row('Leader',fields.leaderName),row('Shift',fields.shift),row('วันที่',date));
+  const message={type:'flex',altText:`${fields.inspectionType} ${fields.inspectionStatus} · ${fields.machineNo} · ${fields.partCode}`,contents:{type:'bubble',size:'kilo',header:{type:'box',layout:'horizontal',backgroundColor:color,paddingAll:'md',contents:[text(ok?'✓ OK':'✕ NG','#ffffff','bold','lg'),{...text(fields.inspectionType,'#ffffff','bold','sm'),align:'end'}]},body:{type:'box',layout:'vertical',paddingAll:'md',spacing:'sm',contents:[{type:'box',layout:'horizontal',spacing:'sm',contents:[{type:'image',url:image,size:'full',aspectRatio:'1:1',aspectMode:'cover',flex:2},{type:'box',layout:'vertical',spacing:'xs',flex:4,contents:details}]},text(`ผู้แจ้ง: ${fields.reporterName}`,'#71808a'),text(`เลขที่ ${id}`,'#a0a9af','regular','xxs')]}}};
   try{await liff.sendMessages([message]);}
   catch(e){throw new Error(`บันทึกครบแล้ว แต่ส่ง LINE ไม่สำเร็จ (${e.code||'LIFF'}) กรุณาเปิดจากลิงก์ในกลุ่มแล้วลองอีกครั้ง`);}
   // Persist before acknowledging to avoid a second message if the acknowledgement fails.
