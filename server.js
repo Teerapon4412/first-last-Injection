@@ -144,9 +144,38 @@ app.get('/api/report',admin,async(req,res,next)=>{
     res.json({ok:true,records:rows.map(exposed)});
   }catch(e){next(e);}
 });
+function reportFilter(query){
+  const clauses=[],values=[];
+  const add=(sql,value)=>{values.push(value);clauses.push(sql.replace('?',`$${values.length}`));};
+  for(const key of ['from','to'])if(query[key]&&(!/^\d{4}-\d{2}-\d{2}$/.test(query[key])||Number.isNaN(Date.parse(query[key]))))throw new Error('วันที่ไม่ถูกต้อง');
+  if(query.from)add("(checked_at AT TIME ZONE 'Asia/Bangkok')::date >= ?::date",query.from);
+  if(query.to)add("(checked_at AT TIME ZONE 'Asia/Bangkok')::date <= ?::date",query.to);
+  for(const [key,column] of [['machine','machine_no'],['type','inspection_type'],['result','inspection_status']]){
+    if(query[key]){
+      if(typeof query[key]!=='string'||query[key].length>80)throw new Error('ตัวกรองไม่ถูกต้อง');
+      add(`${column} = ?`,query[key]);
+    }
+  }
+  return {where:clauses.length?` WHERE ${clauses.join(' AND ')}`:'',values};
+}
+app.get('/api/report/dashboard',admin,async(req,res,next)=>{
+  try{
+    let filter;try{filter=reportFilter(req.query);}catch(e){return res.status(400).json({ok:false,error:e.message});}
+    const {where,values}=filter;
+    const [totals,machines,days,recent,options]=await Promise.all([
+      db.query(`SELECT COUNT(*)::int AS total,COUNT(*) FILTER (WHERE inspection_type='First Piece')::int AS first_piece,COUNT(*) FILTER (WHERE inspection_type='Last Piece')::int AS last_piece,COUNT(*) FILTER (WHERE inspection_status='OK')::int AS ok,COUNT(*) FILTER (WHERE inspection_status='NG')::int AS ng,COUNT(*) FILTER (WHERE status='complete')::int AS complete,COUNT(*) FILTER (WHERE notification_status='sent')::int AS notified FROM piece_inspections${where}`,values),
+      db.query(`SELECT machine_no AS machine,COUNT(*)::int AS total,COUNT(*) FILTER (WHERE inspection_status='NG')::int AS ng FROM piece_inspections${where} GROUP BY machine_no ORDER BY total DESC,machine_no`,values),
+      db.query(`SELECT to_char(checked_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM-DD') AS day,COUNT(*)::int AS total,COUNT(*) FILTER (WHERE inspection_status='NG')::int AS ng FROM piece_inspections${where} GROUP BY 1 ORDER BY day DESC LIMIT 30`,values),
+      db.query(`SELECT * FROM piece_inspections${where} ORDER BY checked_at DESC,record_id DESC LIMIT 200`,values),
+      db.query('SELECT DISTINCT machine_no FROM piece_inspections ORDER BY machine_no')
+    ]);
+    res.json({ok:true,totals:totals.rows[0],machines:machines.rows,days:days.rows.reverse(),records:recent.rows.map(exposed),machineOptions:options.rows.map(row=>row.machine_no)});
+  }catch(e){next(e);}
+});
 app.get('/api/report/export',admin,async(req,res,next)=>{
   try{
-    const {rows}=await db.query('SELECT * FROM piece_inspections ORDER BY checked_at DESC, record_id DESC');
+    let filter;try{filter=reportFilter(req.query);}catch(e){return res.status(400).json({ok:false,error:e.message});}
+    const {rows}=await db.query(`SELECT * FROM piece_inspections${filter.where} ORDER BY checked_at DESC, record_id DESC`,filter.values);
     res.set({'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','content-disposition':`attachment; filename="First_Last_Piece_${new Date().toISOString().slice(0,10)}.xlsx"`,'cache-control':'no-store'});
     const workbook=new ExcelJS.stream.xlsx.WorkbookWriter({stream:res,useStyles:true});
     const sheet=workbook.addWorksheet('First Last Piece',{views:[{state:'frozen',ySplit:1}]});
