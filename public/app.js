@@ -2,6 +2,7 @@ const form=document.querySelector('#form'),notice=document.querySelector('#auth'
 let liffId='';
 let partCodes=new Set();
 let moldNumbers=new Set();
+let lineName='';
 function searchableOptions(inputId,items){
   const input=document.querySelector(`#${inputId}`);
   const list=document.createElement('div');list.className='search-results';list.setAttribute('role','listbox');list.hidden=true;
@@ -67,7 +68,7 @@ const newButton=document.createElement('button');newButton.type='button';newButt
 newButton.addEventListener('click',()=>{
   if(!confirm('เริ่มรายการใหม่? รายการเดิมจะยังอยู่ในระบบและอาจต้องตรวจสอบภายหลัง'))return;
   localStorage.removeItem('piecePending');localStorage.removeItem('pieceDraft');
-  form.reset();form.elements.image.value='';form.elements.moldNo.required=true;pendingActions.hidden=true;
+  form.reset();form.elements.reporterName.value=lineName;form.elements.image.value='';form.elements.moldNo.required=true;pendingActions.hidden=true;
   show('เริ่มรายการใหม่แล้ว · กรอกข้อมูลและเลือกรูปใหม่ก่อนบันทึก');
 });
 pendingActions.append(restoreButton,newButton);progress.after(pendingActions);
@@ -79,15 +80,16 @@ async function init(){
     if(!liff.isLoggedIn()){liff.login();return;}
     await loadParts();
     await loadMolds();
+    let profile;
+    try{profile=await liff.getProfile();}catch(e){console.warn('LINE profile unavailable:',e.message);}
+    lineName=String(profile?.displayName||liff.getDecodedIDToken()?.name||'').trim();
+    if(!lineName)throw new Error('ไม่พบชื่อ LINE กรุณาเปิดสิทธิ์ profile ใน LIFF แล้วเปิดใหม่');
+    document.querySelector('#lineName').textContent=lineName;
+    const picture=document.querySelector('#profilePicture');
+    if(profile?.pictureUrl)picture.src=profile.pictureUrl;
+    document.querySelector('#lineProfile').hidden=false;
+    form.elements.reporterName.value=lineName;
     notice.textContent='เชื่อมต่อ LINE แล้ว';form.hidden=false;
-    try{
-      const profile=await liff.getProfile();
-      document.querySelector('#lineName').textContent=profile.displayName;
-      const picture=document.querySelector('#profilePicture');
-      if(profile.pictureUrl)picture.src=profile.pictureUrl;
-      document.querySelector('#lineProfile').hidden=false;
-      if(!form.elements.reporterName.value)form.elements.reporterName.value=profile.displayName;
-    }catch(e){console.warn('LINE profile unavailable:',e.message);}
     const ackId=localStorage.getItem('pieceAckPending');
     if(ackId)api(`/api/records/${encodeURIComponent(ackId)}/notified`,{method:'POST'}).then(()=>localStorage.removeItem('pieceAckPending')).catch(()=>{});
     const now=new Date();now.setMinutes(now.getMinutes()-now.getTimezoneOffset());
@@ -95,6 +97,7 @@ async function init(){
     const pending=localStorage.getItem('piecePending');
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
     if(pending&&draft){form.elements.moldNo.required=!!draft.moldNo;restoreDraft();}
+    if(!pending)form.elements.reporterName.value=lineName;
     if(pending){pendingActions.hidden=false;show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);}
   }catch(e){notice.textContent=`เปิดแบบฟอร์มไม่ได้: ${e.message}`;}
 }
@@ -130,6 +133,8 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form).entries());delete fields.image;
     fields.recordId=id;fields.checkedAt=new Date(fields.checkedAt).toISOString();
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
+    if(!lineName)throw new Error('ไม่พบชื่อ LINE กรุณาปิดและเปิด LIFF ใหม่');
+    if(!draft)fields.reporterName=lineName;
     if(!draft){
       fields.partCode=fields.partCode.trim().toUpperCase();fields.moldNo=fields.moldNo.trim();
       if(!partCodes.has(fields.partCode))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
@@ -155,7 +160,7 @@ form.addEventListener('submit',async event=>{
     localStorage.removeItem('piecePending');localStorage.removeItem('pieceDraft');
     pendingActions.hidden=true;
     show(`บันทึกข้อมูลและรูปครบแล้ว\nเลขที่บันทึก: ${id}\nส่งข้อความเข้ากลุ่ม LINE แล้ว`);
-    form.reset();button.disabled=false;
+    form.reset();form.elements.reporterName.value=lineName;button.disabled=false;
   }catch(e){show(`รายการ ${id} ยังไม่เสร็จ: ${e.message}\nตรวจรายการหรือกดบันทึกอีกครั้งด้วยข้อมูลและรูปเดิม`);button.disabled=false;}
 });
 init();
