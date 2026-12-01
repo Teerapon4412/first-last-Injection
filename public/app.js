@@ -1,6 +1,7 @@
 const form=document.querySelector('#form'),notice=document.querySelector('#auth'),progress=document.querySelector('#progress'),button=document.querySelector('#submit');
 let liffId='';
 let partCodes=new Set();
+let moldNumbers=new Set();
 function show(message){progress.hidden=false;progress.textContent=message;}
 async function loadParts(){
   const response=await fetch('/parts.json');
@@ -8,6 +9,13 @@ async function loadParts(){
   partCodes=new Set((await response.json()).map(code=>String(code).trim().toUpperCase()).filter(Boolean));
   const options=document.querySelector('#partOptions');
   options.replaceChildren(...[...partCodes].map(code=>new Option(code,code)));
+}
+async function loadMolds(){
+  const response=await fetch('/molds.json');
+  if(!response.ok)throw new Error('โหลด Master Data Number Mold ไม่สำเร็จ');
+  const molds=await response.json();
+  moldNumbers=new Set(molds.map(item=>String(item.number).trim()));
+  document.querySelector('#moldOptions').replaceChildren(...molds.map(item=>new Option(`${item.number} · ${item.name}`,item.number)));
 }
 function restoreDraft(){
   const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
@@ -37,6 +45,7 @@ async function init(){
     await liff.init({liffId});
     if(!liff.isLoggedIn()){liff.login();return;}
     await loadParts();
+    await loadMolds();
     notice.textContent='เชื่อมต่อ LINE แล้ว';form.hidden=false;
     try{
       const profile=await liff.getProfile();
@@ -52,7 +61,6 @@ async function init(){
     form.elements.checkedAt.value=now.toISOString().slice(0,16);
     const pending=localStorage.getItem('piecePending');
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(!draft&&!partCodes.has(fields.partCode.trim().toUpperCase()))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
     if(pending&&draft){form.elements.moldNo.required=!!draft.moldNo;restoreDraft();}
     if(pending){pendingActions.hidden=false;show(`มีรายการค้าง ${pending} · เลือกรูปเดิม แล้วกดบันทึกเพื่อทำต่อ`);}
   }catch(e){notice.textContent=`เปิดแบบฟอร์มไม่ได้: ${e.message}`;}
@@ -74,7 +82,7 @@ async function api(url,options={}){
 async function notifyInChat(id,fields){
   if(localStorage.getItem(`pieceNotified:${id}`)==='sent')return;
   if(!liff.isInClient() || liff.getContext()?.type!=='group')throw new Error('บันทึกครบแล้ว แต่ต้องเปิด LIFF จากลิงก์ในกลุ่ม LINE เพื่อแจ้งเตือน');
-  const message=`${fields.inspectionType} ${fields.inspectionStatus}\nเครื่อง ${fields.machineNo} · ${fields.partCode}\nผู้แจ้ง ${fields.reporterName}\nLeader ${fields.leaderName} · ${fields.shift}\nRecord ID: ${id}`;
+  const message=`${fields.inspectionType} ${fields.inspectionStatus}\nเครื่อง ${fields.machineNo} · ${fields.partCode}${fields.moldNo?`\nNumber Mold ${fields.moldNo}`:''}\nผู้แจ้ง ${fields.reporterName}\nLeader ${fields.leaderName} · ${fields.shift}\nRecord ID: ${id}`;
   try{await liff.sendMessages([{type:'text',text:message}]);}
   catch(e){throw new Error(`บันทึกครบแล้ว แต่ส่ง LINE ไม่สำเร็จ (${e.code||'LIFF'}) กรุณาเปิดจากลิงก์ในกลุ่มแล้วลองอีกครั้ง`);}
   // Persist before acknowledging to avoid a second message if the acknowledgement fails.
@@ -89,8 +97,11 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form).entries());delete fields.image;
     fields.recordId=id;fields.checkedAt=new Date(fields.checkedAt).toISOString();
     const draft=JSON.parse(localStorage.getItem('pieceDraft')||'null');
-    if(!draft&&!fields.moldNo)throw new Error('กรุณาเลือก Number Mold');
-    if(!draft)fields.partCode=fields.partCode.trim().toUpperCase();
+    if(!draft){
+      fields.partCode=fields.partCode.trim().toUpperCase();fields.moldNo=fields.moldNo.trim();
+      if(!partCodes.has(fields.partCode))throw new Error('กรุณาเลือกรหัสชิ้นงานจาก Master Data');
+      if(!moldNumbers.has(fields.moldNo))throw new Error('กรุณาเลือก Number Mold จาก Master Data');
+    }
     if(draft&&Object.keys(fields).some(key=>(fields[key]||'')!==(draft[key]||''))){
       pendingActions.hidden=false;
       show(`รายการ ${id} มีข้อมูลต่างจากที่บันทึกไว้ · กด “ใช้ข้อมูลรายการเดิม” เพื่อทำต่อ หรือ “เริ่มรายการใหม่” หากต้องการเปลี่ยนข้อมูล`);
